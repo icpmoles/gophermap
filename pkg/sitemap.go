@@ -20,9 +20,10 @@ import (
 // Default allowed extensions
 var ExtensionsAllowList = []string{"pdf", "txt", "epub", "md"}
 
-// Maximum number of URLs allowed in a single sitemap, see https://www.sitemaps.org/protocol.html
-// It's a variable so tests can lower it instead of creating 50k files
-var maxSitemapURLs = 50_000
+// Maximum number of URLs allowed in a single sitemap (and of sitemaps in a sitemap index),
+// see https://www.sitemaps.org/protocol.html
+// It's the default of types.WithMaxURLs
+const MaxSitemapURLs = 50_000
 
 /*
 Checks if the file has the correct extension.
@@ -175,6 +176,9 @@ CreateSitemap:
 - calculates the final URL based on baseURL
 
 - writes the resulting XML content to wr
+
+- if there are more URLs than the maximum (see types.WithMaxURLs) and the sitemap index is enabled
+(see types.WithSitemapIndex), writes a sitemap index to wr and splits the URLs between multiple sitemaps
 */
 func CreateSitemap(wr io.Writer, explorePath []string, baseURL string, setters ...types.Option) error {
 
@@ -184,10 +188,15 @@ func CreateSitemap(wr io.Writer, explorePath []string, baseURL string, setters .
 		UseExecutionTime: false,
 		Frequency:        types.Never,
 		Logger:           slog.New(slog.DiscardHandler),
+		MaxURLs:          MaxSitemapURLs,
 	}
 
 	for _, setter := range setters {
 		setter(args)
+	}
+
+	if args.MaxURLs < 1 {
+		return fmt.Errorf("Invalid maximum number of URLs per sitemap %d: must be at least 1", args.MaxURLs)
 	}
 
 	// Rel needs both paths absolute (or both relative): pin the root once for every explored path
@@ -264,17 +273,28 @@ func CreateSitemap(wr io.Writer, explorePath []string, baseURL string, setters .
 	total_files := len(files.Files)
 	args.Logger.Info("found suitable files", "count", total_files)
 
-	if total_files > maxSitemapURLs {
-		args.Logger.Error("too many files for sitemap", "count", total_files, "max", maxSitemapURLs)
-	}
-
 	site := types.SiteStructure{
 		Files:      files,
 		BaseURL:    baseURL,
 		ChangeFreq: args.Frequency.String(),
 	}
 
-	return writeSitemapXML(wr, site)
+	if total_files <= args.MaxURLs {
+		return writeSitemapXML(wr, site)
+	}
+
+	if args.CreatePart == nil {
+		args.Logger.Error("too many files for sitemap, enable the sitemap index to split it", "count", total_files, "max", args.MaxURLs)
+		return writeSitemapXML(wr, site)
+	}
+
+	parts := (total_files + args.MaxURLs - 1) / args.MaxURLs
+	args.Logger.Info("too many files for sitemap, writing a sitemap index", "count", total_files, "max", args.MaxURLs, "sitemaps", parts)
+	if parts > MaxSitemapURLs {
+		args.Logger.Error("too many sitemaps for sitemap index", "sitemaps", parts, "max", MaxSitemapURLs)
+	}
+
+	return writeSitemapIndex(wr, site, args.MaxURLs, args.IndexName, args.CreatePart)
 }
 
 // Renders site with the embedded text/template.

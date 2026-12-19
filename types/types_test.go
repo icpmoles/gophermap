@@ -1,6 +1,7 @@
 package types
 
 import (
+	"io"
 	"reflect"
 	"testing"
 )
@@ -14,6 +15,7 @@ func TestOptions(t *testing.T) {
 		WithFrequency(Weekly),
 		WithRootDir("site"),
 		WithExcludeDirs([]string{"drafts"}),
+		WithMaxURLs(1000),
 	}
 
 	for _, option := range options {
@@ -26,6 +28,7 @@ func TestOptions(t *testing.T) {
 		Frequency:        Weekly,
 		RootDir:          "site",
 		ExcludeDirs:      []string{"drafts"},
+		MaxURLs:          1000,
 	}
 
 	if !reflect.DeepEqual(opts, want) {
@@ -78,4 +81,24 @@ func TestFrequencyFromString(t *testing.T) {
 		})
 	}
 
+}
+
+func TestWithSitemapIndex(t *testing.T) {
+	var created []string
+	opts := Options{}
+	WithSitemapIndex("sitemap.xml", func(name string) (io.WriteCloser, error) {
+		created = append(created, name)
+		return nil, nil
+	})(&opts)
+
+	if opts.IndexName != "sitemap.xml" {
+		t.Errorf("IndexName = %q, want %q", opts.IndexName, "sitemap.xml")
+	}
+	if opts.CreatePart == nil {
+		t.Fatal("CreatePart is nil")
+	}
+	_, _ = opts.CreatePart("sitemap-1.xml")
+	if !reflect.DeepEqual(created, []string{"sitemap-1.xml"}) {
+		t.Errorf("CreatePart did not call the given function, calls: %v", created)
+	}
 }

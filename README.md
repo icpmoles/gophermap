@@ -34,7 +34,7 @@ gophermap -folder assets -o public/sitemap.xml -allow html -allow xml -allow xls
 
 gophermap - Generate sitemap of directory
 
-Usage: gophermap [-wd <dir> -directory <folder> -exclude <folder> -changefreq <freq> -output <output_file> -now -allow <ext>] <base_url>
+Usage: gophermap [-wd <dir> -directory <folder> -exclude <folder> -changefreq <freq> -output <output_file> -allow <ext> -max-urls <n> -now] <base_url>
 
         Where <base_url> should be in the form 'https://example.com'
 
@@ -47,6 +47,8 @@ Options:
         Directory to analyze (default ".")
   -exclude value
         directory to skip with all its content, relative to -wd (can be specified multiple times)
+  -max-urls int
+        maximum number of URLs in a sitemap: with more files -output becomes a sitemap index and the URLs are split between sitemaps written next to it (sitemap-1.xml, sitemap-2.xml, ...) (default 50000)
   -now
         use execution time as timestamp for <lastmod> field
   -output string
@@ -71,9 +73,26 @@ Options:
 
 - **allow**: (optional) extension to include. Can be repeated multiple times.
 
+- **max-urls**: (optional) maximum number of URLs in a single sitemap, 50,000 by default (the limit of the protocol). See [Sitemap index](#sitemap-index).
+
+### Sitemap index
+
+When there are more files than `-max-urls`, the output file becomes a [sitemap index](https://www.sitemaps.org/protocol.html#index) and the URLs are split between sitemaps written in the same directory, named after the output file:
+
+```terminal
+% gophermap -output public/sitemap.xml https://example.com
+public/sitemap.xml      # sitemap index, links https://example.com/sitemap-1.xml, ...
+public/sitemap-1.xml    # first 50,000 URLs
+public/sitemap-2.xml    # next 50,000 URLs
+...
+```
+
+The index links each sitemap as `<base_url>/<name>`, so they must be served next to the index at the root of the site.
+
 ## Limitations
 
-- The program doesn't support "Sitemap index files" so you're limited to 50,000 files.
+- The 50MB (uncompressed) size limit of a sitemap is not checked, only the number of URLs.
+- Sitemaps left over by a previous run that needed more of them are not deleted.
 
 ## Benchmarks
 

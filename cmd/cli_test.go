@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestPrint_usage(t *testing.T) {
 	print_usage()
@@ -30,4 +34,28 @@ func TestCliStringListConversion(t *testing.T) {
 		}
 	}
 
+}
+
+func TestSitemapPartCreator(t *testing.T) {
+	dir := t.TempDir()
+	create := sitemapPartCreator(filepath.Join(dir, "sitemap.xml"))
+
+	w, err := create("sitemap-1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("part")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dir, "sitemap-1.xml"))
+	if err != nil {
+		t.Fatalf("sitemap not created next to the index: %v", err)
+	}
+	if string(got) != "part" {
+		t.Errorf("sitemap content = %q, want %q", got, "part")
+	}
 }
