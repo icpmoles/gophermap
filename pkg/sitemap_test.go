@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -368,12 +369,10 @@ func TestCreateSitemapReturnsExplorationError(t *testing.T) {
 
 func TestCreateSitemapErrorTooBig(t *testing.T) {
 	// lower the limit so we don't have to create 50k files
-	defaultMax := maxSitemapURLs
-	maxSitemapURLs = 10
-	t.Cleanup(func() { maxSitemapURLs = defaultMax })
+	const maxURLs = 10
 
 	root := t.TempDir()
-	paths := generateRandomDirectory(maxSitemapURLs + 1)
+	paths := generateRandomDirectory(maxURLs + 1)
 
 	for _, path := range paths {
 		fullPath := filepath.Join(root, path.path)
@@ -387,6 +386,7 @@ func TestCreateSitemapErrorTooBig(t *testing.T) {
 
 	var output, logs bytes.Buffer
 	err := CreateSitemap(&output, []string{root}, "https://example.com",
+		types.WithMaxURLs(maxURLs),
 		types.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
 	if err != nil {
 		t.Fatal(err)
@@ -402,12 +402,10 @@ func TestCreateSitemapErrorTooBig(t *testing.T) {
 }
 
 func TestCreateSitemapAtLimit(t *testing.T) {
-	defaultMax := maxSitemapURLs
-	maxSitemapURLs = 10
-	t.Cleanup(func() { maxSitemapURLs = defaultMax })
+	const maxURLs = 10
 
 	root := t.TempDir()
-	for _, path := range generateRandomDirectory(maxSitemapURLs) {
+	for _, path := range generateRandomDirectory(maxURLs) {
 		fullPath := filepath.Join(root, path.path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 			t.Fatal(err)
@@ -418,10 +416,27 @@ func TestCreateSitemapAtLimit(t *testing.T) {
 	}
 
 	var output, logs bytes.Buffer
+	created := 0
 	err := CreateSitemap(&output, []string{root}, "https://example.com",
+		types.WithMaxURLs(maxURLs),
+		types.WithSitemapIndex("sitemap.xml", func(name string) (io.WriteCloser, error) {
+			created++
+			return nopWriteCloser{io.Discard}, nil
+		}),
 		types.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if created != 0 {
+		t.Errorf("CreateSitemap() created %d sitemaps at exactly the limit, want a single sitemap", created)
+	}
+	var sitemap parsedSitemap
+	if err := xml.Unmarshal(output.Bytes(), &sitemap); err != nil {
+		t.Fatalf("CreateSitemap() produced invalid XML: %v", err)
+	}
+	if len(sitemap.URLs) != maxURLs {
+		t.Errorf("CreateSitemap() produced %d URLs, want %d", len(sitemap.URLs), maxURLs)
 	}
 
 	if strings.Contains(logs.String(), "level=ERROR") {

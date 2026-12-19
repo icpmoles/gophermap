@@ -2,6 +2,7 @@ package types
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -54,7 +55,15 @@ type Options struct {
 	Logger           *slog.Logger
 	RootDir          string
 	ExcludeDirs      []string
+	MaxURLs          int
+	IndexName        string
+	CreatePart       SitemapPartCreator
 }
+
+// Creates the destination of one of the sitemaps listed by a sitemap index.
+// name is the file name of that sitemap: the index links it as <base_url>/<name>,
+// so it must be served next to the index
+type SitemapPartCreator func(name string) (io.WriteCloser, error)
 
 type Option func(*Options)
 
@@ -98,6 +107,27 @@ func WithRootDir(dir string) Option {
 func WithExcludeDirs(dirs []string) Option {
 	return func(args *Options) {
 		args.ExcludeDirs = dirs
+	}
+}
+
+// maximum number of URLs in a single sitemap (default 50,000, the limit of the protocol).
+// With more URLs than that the sitemap is split with a sitemap index if WithSitemapIndex is set,
+// otherwise an error is logged and the oversized sitemap is written anyway
+func WithMaxURLs(n int) Option {
+	return func(args *Options) {
+		args.MaxURLs = n
+	}
+}
+
+// enables the sitemap index (https://www.sitemaps.org/protocol.html#index) for sitemaps with
+// more URLs than the maximum (see WithMaxURLs): the writer passed to CreateSitemap receives the
+// index and the URLs are split between sitemaps created with create.
+// The sitemaps are named after name, the file name of the index:
+// "sitemap.xml" -> "sitemap-1.xml", "sitemap-2.xml", ...
+func WithSitemapIndex(name string, create SitemapPartCreator) Option {
+	return func(args *Options) {
+		args.IndexName = name
+		args.CreatePart = create
 	}
 }
 
